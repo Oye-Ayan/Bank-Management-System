@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard - Bank Management System</title>
+    <link rel="stylesheet" th:href="@{/css/style.css}">
+</head>
+<body class="dashboard-layout">
+
+    <nav class="navbar">
+        <div class="navbar-brand">Bank App</div>
+        <div class="navbar-user">
+            <span id="userEmailDisplay">Loading...</span>
+            <button class="btn-logout" onclick="logout()">Logout</button>
+        </div>
+    </nav>
+
+    <main class="container">
+        <div id="alertBox" class="alert" style="display: none;"></div>
+        
+        <div class="dashboard-grid">
+            <!-- Accounts Panel -->
+            <div class="card">
+                <div class="card-header">
+                    <h2 class="card-title">My Accounts</h2>
+                    <button class="btn btn-primary" style="padding: 0.5rem 1rem; width: auto;" onclick="openCreateAccountModal()">+ New Account</button>
+                </div>
+                <div id="accountsList">
+                    <p style="color: var(--text-muted); text-align: center; padding: 2rem 0;">Loading accounts...</p>
+                </div>
+            </div>
+
+            <!-- Transaction Panel -->
+            <div class="card">
+                <div class="card-header">
+                    <h2 class="card-title">Quick Transfer</h2>
+                </div>
+                <form id="transferForm">
+                    <div class="form-group">
+                        <label for="fromAccount">From Account</label>
+                        <select id="fromAccount" required>
+                            <option value="">Select Account</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="toAccount">To Account Number</label>
+                        <input type="text" id="toAccount" required placeholder="e.g. 1234567890">
+                    </div>
+                    <div class="form-group">
+                        <label for="transferAmount">Amount ($)</label>
+                        <input type="number" id="transferAmount" required min="0.01" step="0.01">
+                    </div>
+                    <button type="submit" class="btn btn-primary">Send Money</button>
+                </form>
+            </div>
+        </div>
+    </main>
+
+    <!-- Modals -->
+    <!-- Create Account Modal -->
+    <div id="createAccountModal" class="modal">
+        <div class="modal-content">
+            <span class="close-btn" onclick="closeModal('createAccountModal')">&times;</span>
+            <h2 style="margin-bottom: 1.5rem;">Open New Account</h2>
+            <form id="createAccountForm">
+                <div class="form-group">
+                    <label for="accountType">Account Type</label>
+                    <select id="accountType" required>
+                        <option value="SAVINGS">Savings</option>
+                        <option value="CHECKING">Checking</option>
+                        <option value="FIXED_DEPOSIT">Fixed Deposit</option>
+                    </select>
+                </div>
+                <button type="submit" class="btn btn-primary">Create Account</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Action Modal (Deposit/Withdraw/History) -->
+    <div id="actionModal" class="modal">
+        <div class="modal-content">
+            <span class="close-btn" onclick="closeModal('actionModal')">&times;</span>
+            <h2 id="actionModalTitle" style="margin-bottom: 1.5rem;">Account Action</h2>
+            <input type="hidden" id="actionAccountNumber">
+            <input type="hidden" id="actionType">
+            
+            <div id="actionFormSection">
+                <form id="actionForm">
+                    <div class="form-group">
+                        <label for="actionAmount">Amount ($)</label>
+                        <input type="number" id="actionAmount" min="0.01" step="0.01" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary" id="actionSubmitBtn">Submit</button>
+                </form>
+            </div>
+
+            <div id="historySection" style="display: none;">
+                <div class="transaction-list" id="txList">
+                    <!-- Transactions injected here -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script th:src="@{/js/app.js}"></script>
+    <script>
+        requireAuth();
+
+        const userEmail = localStorage.getItem('userEmail');
+        document.getElementById('userEmailDisplay').textContent = userEmail || 'User';
+
+        let userAccounts = [];
+
+        async function loadAccounts() {
+            try {
+                const accounts = await apiFetch('/accounts/me');
+                userAccounts = accounts;
+                
+                const list = document.getElementById('accountsList');
+                const fromSelect = document.getElementById('fromAccount');
+                
+                list.innerHTML = '';
+                fromSelect.innerHTML = '<option value="">Select Account</option>';
+
+                if (accounts.length === 0) {
+                    list.innerHTML = '<p style="color: var(--text-muted); text-align: center; padding: 2rem 0;">No accounts found.</p>';
+                    return;
+                }
+
+                accounts.forEach(acc => {
+                    // Populate List
+                    const div = document.createElement('div');
+                    div.className = 'account-item';
+                    div.innerHTML = `
+                        <div class="account-details">
+                            <h3>${acc.accountType}</h3>
+                            <p>${acc.accountNumber}</p>
+                            <div style="margin-top: 0.5rem; display: flex; gap: 0.5rem;">
+                                <button onclick="openActionModal('${acc.accountNumber}', 'deposit')" class="btn btn-success" style="padding: 0.25rem 0.5rem; font-size: 0.8rem; width: auto;">Deposit</button>
+                                <button onclick="openActionModal('${acc.accountNumber}', 'withdraw')" class="btn" style="background: var(--danger); color: white; padding: 0.25rem 0.5rem; font-size: 0.8rem; width: auto;">Withdraw</button>
+                                <button onclick="openHistory('${acc.accountNumber}')" class="btn" style="background: var(--border-color); color: white; padding: 0.25rem 0.5rem; font-size: 0.8rem; width: auto;">History</button>
+                            </div>
+                        </div>
+                        <div class="account-balance">
+                            <small>Available Balance</small>
+                            <span>$${acc.balance.toFixed(2)}</span>
+                        </div>
+                    `;
+                    list.appendChild(div);
+
+                    // Populate Select
+                    const opt = document.createElement('option');
+                    opt.value = acc.accountNumber;
+                    opt.textContent = `${acc.accountType} - ${acc.accountNumber} ($${acc.balance.toFixed(2)})`;
+                    fromSelect.appendChild(opt);
+                });
+            } catch (err) {
+                showAlert('Failed to load accounts.', 'danger');
+            }
+        }
+
+        // Modals
+        function closeModal(id) {
+            document.getElementById(id).style.display = 'none';
+        }
+
+        function openCreateAccountModal() {
+            document.getElementById('createAccountModal').style.display = 'flex';
+        }
+
+        function openActionModal(accountNumber, type) {
+            document.getElementById('actionModal').style.display = 'flex';
+            document.getElementById('actionFormSection').style.display = 'block';
+            document.getElementById('historySection').style.display = 'none';
+            document.getElementById('actionAccountNumber').value = accountNumber;
+            document.getElementById('actionType').value = type;
+            document.getElementById('actionModalTitle').textContent = type.charAt(0).toUpperCase() + type.slice(1);
+            document.getElementById('actionAmount').value = '';
+        }
+
+        async function openHistory(accountNumber) {
+            document.getElementById('actionModal').style.display = 'flex';
+            document.getElementById('actionFormSection').style.display = 'none';
+            document.getElementById('historySection').style.display = 'block';
+            document.getElementById('actionModalTitle').textContent = 'Transaction History';
+            
+            const txList = document.getElementById('txList');
+            txList.innerHTML = '<p>Loading...</p>';
+            
+            try {
+                const history = await apiFetch(`/accounts/${accountNumber}/transactions`);
+                if (history.length === 0) {
+                    txList.innerHTML = '<p>No transactions found.</p>';
+                    return;
+                }
+                
+                txList.innerHTML = history.reverse().map(tx => `
+                    <div class="tx-item">
+                        <div>
+                            <div class="tx-type">${tx.transactionType.replace('_', ' ')}</div>
+                            <div class="tx-date">${new Date(tx.timestamp).toLocaleString()}</div>
+                        </div>
+                        <div class="tx-amount ${tx.transactionType.toLowerCase()}">
+                            ${tx.transactionType === 'WITHDRAWAL' || tx.transactionType === 'TRANSFER_OUT' ? '-' : '+'}$${tx.amount.toFixed(2)}
+                        </div>
+                    </div>
+                `).join('');
+            } catch (err) {
+                txList.innerHTML = '<p style="color:var(--danger)">Failed to load history</p>';
+            }
+        }
+
+        // Forms
+        document.getElementById('createAccountForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const type = document.getElementById('accountType').value;
+            try {
+                await apiFetch('/accounts', {
+                    method: 'POST',
+                    body: JSON.stringify({ accountType: type })
+                });
+                closeModal('createAccountModal');
+                showAlert('Account created successfully!', 'success');
+                loadAccounts();
+            } catch (err) {
+                showAlert(err.message, 'danger');
+            }
+        });
+
+        document.getElementById('actionForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const accountNumber = document.getElementById('actionAccountNumber').value;
+            const type = document.getElementById('actionType').value;
+            const amount = document.getElementById('actionAmount').value;
+            const btn = document.getElementById('actionSubmitBtn');
+            
+            btn.disabled = true;
+            try {
+                await apiFetch(`/accounts/${accountNumber}/transactions/${type}`, {
+                    method: 'POST',
+                    body: JSON.stringify({ amount: parseFloat(amount) })
+                });
+                closeModal('actionModal');
+                showAlert(`${type} successful!`, 'success');
+                loadAccounts();
+            } catch (err) {
+                showAlert(err.message, 'danger');
+            } finally {
+                btn.disabled = false;
+            }
+        });
+
+        document.getElementById('transferForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fromAccount = document.getElementById('fromAccount').value;
+            const toAccount = document.getElementById('toAccount').value;
+            const amount = document.getElementById('transferAmount').value;
+            
+            try {
+                await apiFetch(`/accounts/${fromAccount}/transactions/transfer`, {
+                    method: 'POST',
+                    body: JSON.stringify({ amount: parseFloat(amount), targetAccountNumber: toAccount })
+                });
+                showAlert('Transfer successful!', 'success');
+                document.getElementById('toAccount').value = '';
+                document.getElementById('transferAmount').value = '';
+                loadAccounts();
+            } catch (err) {
+                showAlert(err.message, 'danger');
+            }
+        });
+
+        // Initialize
+        loadAccounts();
+    </script>
+</body>
+</html>

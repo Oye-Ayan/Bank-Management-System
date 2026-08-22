@@ -48,6 +48,7 @@ public class SecurityConfig {
         return new BCryptPasswordEncoder();
     }
 
+    /* BACKUP OF PREVIOUS filterChain METHOD
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         http.csrf(AbstractHttpConfigurer::disable)
@@ -57,6 +58,30 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> 
                     auth.requestMatchers("/api/v1/auth/**", "/error").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
+                        .anyRequest().authenticated()
+                );
+
+        http.authenticationProvider(authenticationProvider());
+        http.addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+
+        return http.build();
+    }
+    */
+
+    @Bean
+    public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+        http.csrf(AbstractHttpConfigurer::disable)
+                .cors(cors -> cors.configurationSource(corsConfigurationSource()))
+                // For a mixed Thymeleaf + REST app using JWT in LocalStorage, 
+                // we permit access to the static resources and HTML views.
+                // The API endpoints still require JWT authentication.
+                .exceptionHandling(exception -> exception.authenticationEntryPoint(unauthorizedHandler))
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(auth -> 
+                    auth.requestMatchers("/api/v1/auth/**", "/error").permitAll()
+                        .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
+                        // Allow frontend routes and static assets
+                        .requestMatchers("/", "/login", "/register", "/dashboard", "/css/**", "/js/**", "/images/**").permitAll()
                         .anyRequest().authenticated()
                 );
 
